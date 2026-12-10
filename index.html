@@ -104,6 +104,7 @@ dialog::backdrop{background:#04140d99}
 .df{display:flex;justify-content:flex-end;gap:8px;padding:14px 20px;border-top:1px solid var(--line)}
 .df:empty{display:none}
 label{display:grid;gap:6px;font-size:13px;font-weight:600}
+label[hidden]{display:none}
 .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
 .line{display:grid;grid-template-columns:1fr 2fr 90px auto;gap:8px}
 .err{color:var(--pinki);background:var(--pink);padding:8px 10px;border-radius:6px;margin:0}
@@ -173,17 +174,21 @@ dl.pair dt{color:var(--mute);font-size:13px}dl.pair dd{margin:0}
 <dialog id="d-case"><form id="f-case">
   <div class="dh"><h2>CS 접수</h2><button type="button" class="btn q" data-close>닫기</button></div>
   <div class="db">
-    <p class="note">접수하면 내부 담당자의 CS 목록에 표시됩니다.</p>
+    <p class="note">받은 내용을 그대로 붙여넣으면 아래 칸이 채워집니다. 발주 건은 내부 담당자가 확인합니다.</p>
+    <label>받은 내용 붙여넣기<textarea id="c-paste" rows="7" maxlength="2000" placeholder="매장명 또는 고객명 010-0000-0000&#10;주소&#10;&#10;모델명 1개&#10;&#10;증상이나 요청 내용"></textarea></label>
+    <label id="c-pickw" hidden>이 발주의 배송 건<select id="c-pick"></select></label>
     <div class="two">
-      <label>주문자명<input id="c-name" class="c-q" type="search" placeholder="예. 김민지" autocomplete="off"></label>
-      <label>연락처<input id="c-phone" class="c-q" type="search" inputmode="tel" placeholder="번호 일부, 예. 7781" autocomplete="off"></label>
-      <label>상품명<input id="c-prod" class="c-q" type="search" placeholder="예. 드라이기" autocomplete="off"></label>
+      <label>매장명 또는 고객명<input id="c-name" maxlength="60" required autocomplete="off"></label>
+      <label>연락처<input id="c-phone" inputmode="tel" maxlength="20" required autocomplete="off"></label>
     </div>
-    <p class="note" id="c-found"></p>
-    <label>발주 선택<select id="c-order" required></select></label>
-    <label>상품과 배송 건<select id="c-line" required></select></label>
-    <div class="two"><label>접수 유형<select id="c-type" required><option value="">유형 선택</option><option>반품</option><option>교환</option><option>맞교환</option><option>미수령</option><option>기타</option></select></label><label>접수 수량<input id="c-qty" type="number" min="1" value="1" required inputmode="numeric"></label></div>
-    <label>요청 내용<textarea id="c-reason" rows="3" maxlength="500" required placeholder="반품 또는 교환이 필요한 이유를 적어 주세요."></textarea></label>
+    <label>주소<input id="c-addr" maxlength="200" autocomplete="off"></label>
+    <div class="two">
+      <label>상품 (모델명 또는 상품명)<input id="c-prod" maxlength="100" required autocomplete="off"></label>
+      <label>접수 수량<input id="c-qty" type="number" min="1" max="999" value="1" required inputmode="numeric"></label>
+    </div>
+    <p class="note" id="c-found" role="status"></p>
+    <label>접수 유형<select id="c-type"><option>담당자 확인</option><option>맞교환</option><option>교환</option><option>반품</option><option>미수령</option><option>기타</option></select></label>
+    <label>요청 내용<textarea id="c-reason" rows="3" maxlength="500" required placeholder="증상이나 요청 내용을 적어 주세요."></textarea></label>
     <p class="err" id="c-err"></p>
   </div>
   <div class="df"><button type="button" class="btn" data-close>취소</button><button class="btn pri" type="submit">CS 제출</button></div>
@@ -252,6 +257,7 @@ async function api(action,data){
   if(action==="createCase"){DB.cases.unshift(data)}
   if(action==="deleteOrder"){const i=DB.orders.findIndex(o=>o.ref===data.ref&&canDelOrder(o));if(i<0)throw Error("ERP에 등록되기 전 발주만 삭제할 수 있습니다.");DB.orders.splice(i,1)}
   if(action==="deleteCase"){const i=DB.cases.findIndex(c=>c.caseNumber===data.caseNumber&&canDelCase(c));if(i<0)throw Error("접수 대기 중인 포털 접수만 삭제할 수 있습니다.");DB.cases.splice(i,1)}
+  if(action==="updateCase"){const c=DB.cases.find(c=>c.caseNumber===data.caseNumber&&c.portalCase);if(data.erp){c.erp=data.erp;c.orderedOn=DB.orders.find(o=>o.erp===data.erp).orderedOn}if(data.type)c.type=data.type}
   if(action==="ack"){const c=DB.cases.find(c=>c.caseNumber===data.caseNumber);c.status="접수 확인";c.currentStage="접수 확인"}
   persist();
 }
@@ -339,7 +345,7 @@ function render(){
   const cs=S.sec==="cs",v=vendor();
   document.querySelectorAll("#nav button").forEach(b=>b.toggleAttribute("aria-current",b.dataset.s===S.sec));
   $("#h1").textContent=cs?"CS (교환·반품 등)":v?"발주":"발주 검토";
-  $("#sub").textContent=cs?(v?"고객을 찾아 교환·반품을 접수하고 진행 상황을 확인하세요.":"포털과 ERP로 들어온 CS 접수를 확인하세요."):v?"발주를 등록하고 승인 상태와 송장을 확인하세요.":"포털 발주를 검토하고 ERP 위탁 주문과 송장을 조회하세요.";
+  $("#sub").textContent=cs?(v?"받은 CS 내용을 접수하고 진행 상황을 확인하세요.":"포털과 ERP로 들어온 CS 접수를 확인하세요."):v?"발주를 등록하고 승인 상태와 송장을 확인하세요.":"포털 발주를 검토하고 ERP 위탁 주문과 송장을 조회하세요.";
   $("#switch").textContent=v?"내부 담당자":API?"로그아웃":"업체 화면으로";
   $("#lt").firstChild.textContent=cs?"CS 접수 목록 ":"발주 현황 ";
   $("#basis").textContent=ERP?(cs?"ERP CS 접수 · "+ERP.partner+" · "+ERP.csPeriod:"ERP 위탁 주문 · "+ERP.partner+" · "+ERP.period)+" · "+ERP.checkedAt+" 조회":(v?"우리 업체 발주와 접수만 보입니다.":"ERP 조회 자료와 포털 접수를 함께 보여 줍니다.");
@@ -359,7 +365,7 @@ function render(){
       return (!F.name||norm(nm).includes(F.name))&&(!F.phone||String(tel||"").replace(/\D/g,"").includes(F.phone))&&(!F.prod||norm(c.products.join(" ")).includes(F.prod))&&(!F.extra||norm([c.caseNumber,...(v?[]:[c.erp,c.process])].join(" ")).includes(F.extra));
     }).sort((a,b)=>cmp(a[field],b[field],S.csDesc)||cmp(a.received,b.received,S.csDesc));
     $("#cnt").textContent=fmt(list.length)+"건";
-    $("#rows").innerHTML=list.map(c=>'<tr><td><button type="button" class="link" data-case="'+esc(c.caseNumber)+'">'+esc((c.received||"").slice(0,10)||"날짜 미기재")+'</button></td><td>'+shipCell(c)+'</td><td>'+esc(c.orderedOn||"—")+'</td><td><ul class="items">'+c.products.map(p=>'<li>'+esc(p)+'</li>').join("")+'</ul></td>'+(v?"":'<td>'+esc(c.caseNumber)+'</td>')+'<td>'+esc(c.type)+(c.portalCase?'<span class="sub">포털 접수</span>':"")+'</td><td>'+stepsHtml(c)+'</td></tr>').join("")||'<tr><td class="empty" colspan="'+labels.length+'">'+(CS_GROUP[sf]&&!q?CS_GROUP[sf]+" 상태인 CS 접수가 없습니다.":"조건에 맞는 CS 접수가 없습니다.")+'</td></tr>';
+    $("#rows").innerHTML=list.map(c=>'<tr><td><button type="button" class="link" data-case="'+esc(c.caseNumber)+'">'+esc((c.received||"").slice(0,10)||"날짜 미기재")+'</button></td><td>'+shipCell(c)+'</td><td>'+(!v&&c.portalCase&&!c.erp?tag("발주 확인 필요","wait"):esc(c.orderedOn||"—"))+'</td><td><ul class="items">'+c.products.map(p=>'<li>'+esc(p)+'</li>').join("")+'</ul></td>'+(v?"":'<td>'+esc(c.caseNumber)+'</td>')+'<td>'+esc(c.type)+(c.portalCase?'<span class="sub">포털 접수</span>':"")+'</td><td>'+stepsHtml(c)+'</td></tr>').join("")||'<tr><td class="empty" colspan="'+labels.length+'">'+(CS_GROUP[sf]&&!q?CS_GROUP[sf]+" 상태인 CS 접수가 없습니다.":"조건에 맞는 CS 접수가 없습니다.")+'</td></tr>';
     return;
   }
   const labels=head(v?["발주일자","상품명 / 수량","발주 상태","송장번호"]:["업체 발주번호","상품명 / 수량","발주일자","발주 상태","ERP 주문번호","송장번호"],"orderedOn",S.desc);
@@ -465,12 +471,20 @@ function confirmErp(o){
 function showCase(n){
   const c=DB.cases.find(x=>x.caseNumber===n);if(!c)return;
   const v=vendor();
-  $("#dd-h").textContent=v?c.type+" 접수":c.caseNumber;
+  $("#dd-h").textContent=v?(c.type==="담당자 확인"?"CS":c.type)+" 접수":c.caseNumber;
   $("#dd-b").innerHTML='<div>'+stepsHtml(c,true)+'</div><ul class="items">'+c.products.map(p=>'<li>'+esc(p)+'</li>').join("")+'</ul><dl class="pair"><dt>접수 유형</dt><dd>'+esc(c.type)+'</dd><dt>접수번호</dt><dd>'+esc(c.caseNumber)+'</dd><dt>발주일자</dt><dd>'+esc(c.orderedOn||"—")+'</dd><dt>접수일자</dt><dd>'+esc((c.received||"").slice(0,10))+'</dd>'+
-   (c.quantity?'<dt>접수 수량</dt><dd>'+fmt(c.quantity)+'개</dd>':"")+(c.shipmentLabel?'<dt>배송 건</dt><dd>'+esc(c.shipmentLabel)+'</dd>':"")+(c.reason?'<dt>요청 내용</dt><dd>'+esc(c.reason)+'</dd>':"")+
+   (c.quantity?'<dt>접수 수량</dt><dd>'+fmt(c.quantity)+'개</dd>':"")+(c.shipmentLabel?'<dt>'+(c.portalCase?"고객":"배송 건")+'</dt><dd>'+esc(c.shipmentLabel)+'</dd>':"")+(c.address?'<dt>주소</dt><dd>'+esc(c.address)+'</dd>':"")+(c.model&&c.model!==c.products.join(", ")?'<dt>모델명</dt><dd>'+esc(c.model)+'</dd>':"")+(c.reason?'<dt>요청 내용</dt><dd style="white-space:pre-line">'+esc(c.reason)+'</dd>':"")+
    (v?"":'<dt>원주문번호</dt><dd>'+esc(c.erp||"—")+'</dd><dt>처리번호</dt><dd>'+esc(c.process||"—")+'</dd><dt>승인 상태</dt><dd>'+esc(c.approval||"—")+'</dd>')+'</dl>';
   $("#dd-a").replaceChildren();
   if(S.staff&&c.portalCase&&c.status==="접수 대기")btn("접수 확인","pri",async()=>{await api("ack",{caseNumber:c.caseNumber});render();showCase(c.caseNumber);toast(c.caseNumber+" 포털 접수를 확인했습니다.")});
+  if(S.staff&&c.portalCase){
+    if(c.type==="담당자 확인"){
+      const l=document.createElement("label");l.innerHTML='접수 유형 정하기<select><option value="">유형 선택</option><option>맞교환</option><option>교환</option><option>반품</option><option>미수령</option><option>기타</option></select>';
+      l.querySelector("select").onchange=async e=>{if(!e.target.value)return;try{await api("updateCase",{caseNumber:c.caseNumber,type:e.target.value});render();showCase(c.caseNumber);toast("접수 유형을 저장했습니다.")}catch(err){toast(err.message)}};
+      $("#dd-b").append(l);
+    }
+    orderFinder(c);
+  }
   if(canDelCase(c))delBtn("CS 접수",c.caseNumber,"deleteCase",{caseNumber:c.caseNumber});
   if(!$("#d-detail").open)$("#d-detail").showModal();
 }
@@ -494,63 +508,122 @@ $("#f-order").addEventListener("submit",async e=>{
 });
 
 /* ---------- CS 접수 ---------- */
-const eligible=o=>o.erpSource&&o.orderState!=="주문 취소"&&o.items.some(i=>i.qty>0);
-function lines(o){
-  if(!o)return [];
-  const gs=o.deliveryGroups?.length?o.deliveryGroups:[{items:o.items,invoices:[]}];
-  return gs.flatMap((g,i)=>g.items.filter(x=>x.qty>0).map(item=>({item,label:o.deliveryGroups?.length?[g.recipientName||"고객명 확인",g.recipientPhone||"전화번호 확인","배송지 "+(i+1)].join(" · "):"",name:g.recipientName||"",phone:g.recipientPhone||""})));
-}
-/* 주문자명·연락처·상품명 중 하나 이상 넣으면 검색 (넣은 칸은 모두 맞아야 함) */
-let fixedOrder="";
 const norm=v=>String(v||"").toLowerCase().replace(/\s+/g,"");
-function caseQuery(){
-  return {name:norm($("#c-name").value),phone:$("#c-phone").value.replace(/\D/g,""),prod:norm($("#c-prod").value)};
+/* 발주의 배송 건을 한 줄씩: 받는 분·연락처·주소·상품 */
+function deliveries(o){
+  const gs=o.deliveryGroups?.length?o.deliveryGroups:(o.shipments||[]).map(s=>({recipientName:s.recipient,recipientPhone:s.phone,items:[{code:s.code,name:s.name,qty:s.qty}],invoices:[]}));
+  return gs.map((g,i)=>({o,name:g.recipientName||"",phone:g.recipientPhone||"",address:o.shipments?.[i]?.address||"",items:g.items||[],inv:(g.invoices||[]).map(t=>t.number)}));
 }
-const searchingCase=()=>{const q=caseQuery();return !!(q.name||q.phone||q.prod)};
-function matching(o){
-  if(!o)return [];
-  const q=caseQuery(),all=lines(o).map((l,index)=>({...l,index}));
-  if(!q.name&&!q.phone&&!q.prod)return o.erp===fixedOrder?all:[];
-  return all.filter(l=>(!q.name||norm(l.name).includes(q.name))&&(!q.phone||l.phone.replace(/\D/g,"").includes(q.phone))&&(!q.prod||norm(l.item.name).includes(q.prod)||norm(l.item.code).includes(q.prod)));
+/* 업체가 보낸 글 → 접수 칸. 한 줄에 하나씩: 이름+연락처 / 주소 / 모델명 N개 / 나머지는 요청 내용 */
+const PHONE=/(?:\+82[-\s]?|0)\d{1,3}[-.\s]?\d{3,4}[-.\s]?\d{4}(?!\d)/;
+const SIDO=/^(?:서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|충청|전북|전남|전라|경북|경남|경상|제주)/;
+const MODEL=/(?:^|\s)([A-Za-z]{2,}[A-Za-z0-9]*-[A-Za-z0-9-]+)\s*(?:[xX*×]?\s*(\d{1,3})\s*(?:개|대|EA|ea)?(?![\d가-힣A-Za-z]))?/;
+function parseCase(text){
+  const r={name:"",phone:"",address:"",items:[],reason:""},rest=[];
+  const rows=String(text||"").split(/\r?\n/).map(x=>x.trim()).filter(Boolean).map(x=>x.replace(/^[■□▶ㅁ·*-]?\s*(?:매장명|고객명|주문자명|성함|이름|수령인|연락처|전화번호|주소|상품명|제품명|모델명|제품|상품|증상|사유|요청 ?내용)\s*[:：]\s*/,""));
+  for(const x of rows){
+    const p=!r.phone&&x.match(PHONE);
+    if(p){
+      r.phone=p[0].replace(/^\+82[-\s]?0?/,"0").trim();
+      const left=x.replace(p[0]," ").replace(/[/|,()\s]+$/,"").replace(/^[/|,()\s]+/,"").replace(/\s+/g," ").trim();
+      if(SIDO.test(left)&&/\d/.test(left))r.address=left;else if(left)r.name=left;
+      continue;
+    }
+    if(!r.address&&SIDO.test(x.replace(/^\(?\d{5}\)?\s*/,""))&&/\d/.test(x)&&/(로|길|동|읍|면|리)/.test(x)){r.address=x.replace(/^\(?\d{5}\)?\s*/,"");continue}
+    const m=x.match(MODEL);
+    if(m){r.items.push({name:m[1],qty:+m[2]||1});const left=x.replace(m[0]," ").trim();const note=left.replace(/^[,./·-]+/,"").trim();if(note)rest.push(note);continue}
+    const q=x.match(/^(.{2,40}?)\s*[xX*×]?\s*(\d{1,3})\s*(?:개|대|EA|ea)$/);
+    if(q){r.items.push({name:q[1].trim(),qty:+q[2]});continue}
+    rest.push(x);
+  }
+  if(!r.name&&rest.length>1&&rest[0].length<=20)r.name=rest.shift();
+  r.reason=rest.join("\n");
+  return r;
 }
-function syncLine(){
-  const o=DB.orders.find(x=>x.erp===$("#c-order").value&&eligible(x)),opts=matching(o);
-  $("#c-line").innerHTML='<option value="">상품과 배송 건 선택</option>'+opts.map(l=>'<option value="'+l.index+'">'+esc([l.label,l.item.name+" · "+fmt(l.item.qty)+"개"].filter(Boolean).join(" · "))+'</option>').join("");
-  $("#c-line").disabled=!opts.length;$("#c-qty").removeAttribute("max");$("#c-qty").value=1;
+let caseErp="";
+/* 모델명을 ERP 상품명으로 확인해 보여 줌 */
+function caseItems(){
+  const q=+$("#c-qty").value||1,parts=$("#c-prod").value.split(",").map(x=>x.trim()).filter(Boolean);
+  return parts.map(x=>{const m=parts.length>1&&x.match(/^(.+?)\s+(\d{1,3})개$/),n=m?m[1]:x,hit=lookup(n);return {text:n,qty:m?+m[2]:parts.length>1?1:q,name:hit.productName||n,found:!!hit.productName}});
 }
-function syncOrders(pref=$("#c-order").value){
-  const searching=searchingCase();
-  const opts=DB.orders.filter(o=>eligible(o)&&matching(o).length).sort((a,b)=>cmp(a.orderedOn,b.orderedOn,true));
-  $("#c-order").innerHTML='<option value="">발주 선택</option>'+opts.map(o=>'<option value="'+esc(o.erp)+'">'+esc((o.orderedOn||"발주일 미기재")+" · "+o.items[0].name+(o.items.length>1?" 외 "+(o.items.length-1)+"종":""))+'</option>').join("");
-  if(opts.some(o=>o.erp===pref))$("#c-order").value=pref;else if(searching&&opts.length===1)$("#c-order").value=opts[0].erp;
-  else if(!opts.some(o=>o.erp===$("#c-order").value))$("#c-order").value="";
-  $("#c-order").disabled=!opts.length;
-  $("#c-found").textContent=searching?(opts.length?"찾은 발주 "+opts.length+"건 · 배송 건 "+opts.reduce((s,o)=>s+matching(o).length,0)+"개":"일치하는 배송 건이 없습니다."):fixedOrder?"선택한 주문의 배송 건입니다. 다른 주문은 위 칸으로 찾으세요.":"주문자명, 연락처, 상품명 중 하나 이상 입력하면 찾아 드려요.";
-  syncLine();
-  if(searching){const l=matching(DB.orders.find(x=>x.erp===$("#c-order").value));if(l.length===1){$("#c-line").value=String(l[0].index);$("#c-line").dispatchEvent(new Event("change"))}}
+function caseHint(){
+  const it=$("#c-prod").value.trim()?caseItems().filter(x=>x.found&&x.name!==x.text):[];
+  $("#c-found").textContent=it.map(x=>x.text+" → "+x.name).join(", ");
+}
+function fillItems(items){
+  $("#c-prod").value=items.length>1?items.map(i=>i.name+" "+i.qty+"개").join(", "):items[0]?.name||"";
+  $("#c-qty").value=items.reduce((s,i)=>s+i.qty,0)||1;
+  caseHint();
+}
+function pickDelivery(){
+  const o=DB.orders.find(x=>x.erp===caseErp),d=o&&deliveries(o)[+$("#c-pick").value];if(!d)return;
+  $("#c-name").value=d.name;$("#c-phone").value=d.phone;$("#c-addr").value=d.address;
+  fillItems(d.items.slice(0,1).map(i=>({name:i.name,qty:1})));
 }
 function openCase(o){
-  $("#f-case").reset();$("#c-err").textContent="";fixedOrder=o?.erp||"";syncOrders(fixedOrder);
+  $("#f-case").reset();$("#c-err").textContent="";$("#c-found").textContent="";caseErp=o?.erp||"";
+  $("#c-paste").closest("label").hidden=!!o;$("#c-pickw").hidden=!o;
+  if(o){$("#c-pick").innerHTML=deliveries(o).map((d,i)=>'<option value="'+i+'">'+esc([d.name,d.phone,d.items.map(x=>x.name+" "+x.qty+"개").join(", ")].filter(Boolean).join(" · "))+'</option>').join("");pickDelivery()}
   if($("#d-detail").open)$("#d-detail").close();
-  $("#d-case").showModal();if(!o)$("#c-name").focus();
+  $("#d-case").showModal();(o?$("#c-reason"):$("#c-paste")).focus();
+  loadCatalog(true).then(caseHint).catch(()=>{});
 }
-document.querySelectorAll(".c-q").forEach(i=>i.addEventListener("input",()=>syncOrders()));
-$("#c-order").addEventListener("change",syncLine);
-$("#c-line").addEventListener("change",()=>{
-  const o=DB.orders.find(x=>x.erp===$("#c-order").value),l=$("#c-line").value===""?null:lines(o)[+$("#c-line").value];
-  if(l){$("#c-qty").max=l.item.qty;if(+$("#c-qty").value>l.item.qty)$("#c-qty").value=l.item.qty}
+$("#c-pick").addEventListener("change",pickDelivery);
+$("#c-prod").addEventListener("input",caseHint);
+$("#c-paste").addEventListener("input",()=>{
+  const r=parseCase($("#c-paste").value);
+  $("#c-name").value=r.name;$("#c-phone").value=r.phone;$("#c-addr").value=r.address;$("#c-reason").value=r.reason.slice(0,500);fillItems(r.items);
 });
 $("#f-case").addEventListener("submit",async e=>{
   e.preventDefault();
-  const o=DB.orders.find(x=>x.erp===$("#c-order").value&&eligible(x)),lk=$("#c-line").value,l=lk===""?null:lines(o)[+lk];
-  const qty=+$("#c-qty").value,type=$("#c-type").value,reason=$("#c-reason").value.trim();
-  if(!o||!l||!Number.isInteger(qty)||qty<1||qty>l.item.qty||!type||!reason){$("#c-err").textContent="원주문, 상품, 접수 유형, 수량과 요청 내용을 확인해 주세요.";return}
-  const dup=DB.cases.find(c=>c.portalCase&&c.erp===o.erp&&c.lineKey===lk&&c.type===type&&c.status!=="처리 완료");
-  if(dup){$("#c-err").textContent="같은 상품과 유형으로 진행 중인 접수가 있습니다. "+dup.caseNumber;return}
-  const caseNumber="CS-포털-"+rid();
-  await api("createCase",{caseNumber,type,erp:o.erp,lineKey:lk,quantity:qty,reason,shipmentLabel:l.label,portalCase:true,status:"접수 대기",orderedOn:o.orderedOn,received:nowKst(),products:[l.item.name]});
-  $("#d-case").close();S.sec="cs";S.csField="received";S.csDesc=true;clearF();$("#stf").value="";$("#src").value="";render();toast(caseNumber+" 접수를 저장했습니다.");
+  const name=$("#c-name").value.replace(/·/g," ").trim(),phone=$("#c-phone").value.trim(),qty=+$("#c-qty").value,type=$("#c-type").value,reason=$("#c-reason").value.trim(),items=caseItems();
+  if(!name||!/^0\d{7,11}$/.test(phone.replace(/\D/g,""))||!items.length||!Number.isInteger(qty)||qty<1||!reason){$("#c-err").textContent="이름, 연락처, 상품, 수량과 요청 내용을 확인해 주세요.";return}
+  const o=DB.orders.find(x=>x.erp===caseErp),sub=e.target.querySelector("[type=submit]");
+  sub.disabled=true;$("#c-err").textContent="";
+  try{
+    await api("createCase",{caseNumber:"CS-포털-"+rid(),type,erp:caseErp,quantity:qty,reason,shipmentLabel:name+" · "+phone,address:$("#c-addr").value.trim(),model:items.map(i=>i.text).join(", "),products:items.map(i=>i.name),portalCase:true,status:"접수 대기",orderedOn:o?.orderedOn||"",received:nowKst()});
+    $("#d-case").close();S.sec="cs";S.csField="received";S.csDesc=true;clearF();$("#stf").value="";$("#src").value="";$("#ctype").value="";render();toast(name+" CS를 접수했습니다.");
+  }catch(err){$("#c-err").textContent=err.message}
+  finally{sub.disabled=false}
 });
+
+/* ---------- CS 건의 발주 찾기 (내부 담당자) ---------- */
+function findOrders(c,word){
+  const all=DB.orders.filter(o=>o.erpSource).flatMap(deliveries);
+  const terms=String(word||"").trim().split(/\s+/).filter(Boolean);
+  if(terms.length){
+    return all.filter(d=>{const hay=norm([d.name,d.phone,d.address,d.o.erp,d.o.ref,d.o.orderedOn,...d.inv,...d.items.flatMap(i=>[i.name,i.code])].join("|")),num=hay.replace(/[^\d|]/g,"");
+      return terms.every(t=>{const n=norm(t);return hay.includes(n)||(/^[\d-]{4,}$/.test(n)&&num.includes(n.replace(/-/g,"")))})}).map(d=>({d,why:[],score:0})).sort((a,b)=>cmp(a.d.o.orderedOn,b.d.o.orderedOn,true));
+  }
+  const [nm,...t]=(c.shipmentLabel||"").split(" · "),tel=(t[0]||"").replace(/\D/g,"").slice(-8),ad=c.address?addrKey(c.address):"";
+  return all.map(d=>{
+    const why=[];let score=0;
+    if(tel.length===8&&d.phone.replace(/\D/g,"").endsWith(tel)){why.push("연락처");score+=4}
+    if(ad.length>5&&d.address&&addrKey(d.address)===ad){why.push("주소");score+=3}
+    if(nm&&norm(d.name)===norm(nm)){why.push("이름");score+=2}
+    if(score&&d.items.some(i=>c.products.some(p=>norm(p)===norm(i.name)))){why.push("상품");score+=4}
+    return {d,why,score};
+  }).filter(x=>x.score).sort((a,b)=>b.score-a.score||cmp(a.d.o.orderedOn,b.d.o.orderedOn,true));
+}
+function orderFinder(c){
+  const box=document.createElement("div");box.style.cssText="display:grid;gap:8px";
+  box.innerHTML='<label>발주 조회<input type="search" id="lk-q" placeholder="이름, 연락처, 상품명, 주소, 주문번호, 송장번호" autocomplete="off"></label><p class="note" id="lk-n" role="status"></p><div id="lk-l" style="display:grid;gap:8px"></div><p class="err" id="lk-e"></p>';
+  $("#dd-b").append(box);
+  const draw=()=>{
+    const w=$("#lk-q").value.trim(),hit=findOrders(c,w),same=hit.filter(x=>x.why.includes("연락처")).length,show=w?hit.slice(0,100):hit;
+    $("#lk-n").textContent=hit.length?(w?"검색 결과 "+fmt(hit.length)+"건":same?"같은 연락처로 나간 배송 "+fmt(same)+"건"+(hit.length>same?", 주소나 이름이 같은 배송 "+fmt(hit.length-same)+"건":""):"주소나 이름이 같은 배송 "+fmt(hit.length)+"건")+(hit.length>show.length?" 중 "+show.length+"건":"")+". 맞는 발주를 선택해 주세요.":w?"검색 결과가 없습니다.":"접수 내용과 맞는 발주가 없습니다. 위 칸에서 검색해 주세요.";
+    $("#lk-l").replaceChildren(...show.map(({d,why})=>{
+      const g=document.createElement("div"),on=c.erp===d.o.erp;g.className="grp";
+      g.innerHTML='<h3>'+esc(d.o.orderedOn)+' · '+esc(d.o.erp)+' '+(d.o.orderState==="주문 취소"?tag("주문 취소","fail")+" ":"")+(on?tag("연결됨","ok"):why.length?tag(why.join("·")+" 일치","ready"):"")+'</h3><p class="note">'+esc([d.name,d.phone,d.address].filter(Boolean).join(" · "))+'</p><p class="note">'+d.items.map(i=>esc(i.name)+" "+fmt(i.qty)+"개").join(", ")+(d.inv.length?"<br>송장 "+d.inv.map(esc).join(", "):"")+'</p>';
+      if(!on&&d.o.orderState!=="주문 취소"){const b=document.createElement("button");b.type="button";b.className="btn";b.style.marginTop="8px";b.textContent="이 발주로 연결";b.onclick=async()=>{
+        b.disabled=true;$("#lk-e").textContent="";
+        try{await api("updateCase",{caseNumber:c.caseNumber,erp:d.o.erp});render();showCase(c.caseNumber);toast(c.caseNumber+" 접수를 "+d.o.erp+" 발주에 연결했습니다.")}catch(err){$("#lk-e").textContent=err.message;b.disabled=false}
+      };g.append(b)}
+      return g;
+    }));
+  };
+  $("#lk-q").addEventListener("input",draw);draw();
+}
 
 /* ---------- 엑셀 발주서 ---------- */
 const mkey=v=>String(v??"").normalize("NFKC").toUpperCase().replace(/[^A-Z0-9]/g,"");
