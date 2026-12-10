@@ -35,8 +35,12 @@ nav button[aria-current]{background:var(--card);color:var(--emd);box-shadow:0 1p
 .btn.pri{background:var(--em);border-color:var(--em);color:#fff}
 .btn.pri:hover{background:#00955f}
 .btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.del{color:var(--fail,#c62828);border-color:currentColor;background:none;margin-right:auto}
 .btn.q{border-color:transparent;background:none}
 .role{display:flex;align-items:center;gap:8px}
+body.busy::before{content:"";position:fixed;top:0;left:0;height:3px;width:35%;background:var(--em);z-index:99;animation:busy 1s ease-in-out infinite}
+@keyframes busy{0%{left:-35%}100%{left:100%}}
+body.busy{cursor:progress}
 .guest #acts,.guest #rail,.guest .sbar{display:none}
 .preview{background:var(--pink);color:var(--pinki);font-size:13px;padding:6px 0}
 .titlerow{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:16px;padding-block:20px 14px}
@@ -222,7 +226,11 @@ const TKEY="swk-portal-team",PKEY="swk-portal-preview-v2";
 const VKEY=new URLSearchParams(location.search).get("k")||"";
 let DB={orders:[],cases:[]},ERP=null,ROLE=API?"guest":"vendor",CATALOG=[];
 const ZIPS=new Map();
-async function call(action,data){
+let busyN=0;const busy=d=>{busyN=Math.max(0,busyN+d);document.body.classList.toggle("busy",busyN>0)};
+async function call(action,data,quiet){
+  if(!quiet)busy(1);try{return await call2(action,data)}finally{if(!quiet)busy(-1)}
+}
+async function call2(action,data){
   let r;
   try{r=await fetch(API,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},body:JSON.stringify({action,data,key:VKEY,token:sessionStorage.getItem(TKEY)||""})})}
   catch{throw Error("서버에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.")}
@@ -242,10 +250,15 @@ async function api(action,data){
   if(action==="approve"){const r=await erpRegister(data.payload);const o=DB.orders.find(o=>o.ref===data.ref);o.state="erp_requested";o.erp=r?.order_number||"";delete o.reason;persist();return r}
   if(action==="return"){const o=DB.orders.find(o=>o.ref===data.ref);o.state="returned";o.reason=data.reason}
   if(action==="createCase"){DB.cases.unshift(data)}
+  if(action==="deleteOrder"){const i=DB.orders.findIndex(o=>o.ref===data.ref&&canDelOrder(o));if(i<0)throw Error("ERP에 등록되기 전 발주만 삭제할 수 있습니다.");DB.orders.splice(i,1)}
+  if(action==="deleteCase"){const i=DB.cases.findIndex(c=>c.caseNumber===data.caseNumber&&canDelCase(c));if(i<0)throw Error("접수 대기 중인 포털 접수만 삭제할 수 있습니다.");DB.cases.splice(i,1)}
   if(action==="ack"){const c=DB.cases.find(c=>c.caseNumber===data.caseNumber);c.status="접수 확인";c.currentStage="접수 확인"}
   persist();
 }
-async function loadState(){
+const CKEY="swk-portal-cache";
+/* 지난번 받은 목록을 먼저 보여 주고, 서버 응답이 오면 바꿔 그림 */
+function cachedState(){try{const c=JSON.parse(localStorage.getItem(CKEY));const want=sessionStorage.getItem(TKEY)?"team":"vendor";if(c?.state&&c.role===want){ROLE=c.role;S.staff=ROLE==="team";take(c.state);return true}}catch{}return false}
+async function loadState(fresh){
   if(!API){
     await new Promise(res=>{const s=document.createElement("script");s.src="data.js";s.onload=s.onerror=res;document.head.append(s)});
     const E=window.ERP_DATA;let saved;try{saved=JSON.parse(localStorage.getItem(PKEY))}catch{}
@@ -253,11 +266,11 @@ async function loadState(){
     CATALOG=E?.catalog||[];if(!E)ERP=null;
     return;
   }
-  try{const j=await call("state");ROLE=j.role;S.staff=ROLE==="team";take(j.state)}
-  catch(err){ROLE="guest";S.staff=false;DB={orders:[],cases:[]};ERP=null;throw err}
+  try{const j=await call("state",null,!!fresh);ROLE=j.role;S.staff=ROLE==="team";take(j.state);try{localStorage.setItem(CKEY,JSON.stringify({role:ROLE,state:j.state}))}catch{}}
+  catch(err){if(fresh)throw err;ROLE="guest";S.staff=false;DB={orders:[],cases:[]};ERP=null;throw err}
 }
 let catLoad=null;
-const loadCatalog=()=>API?catLoad??=call("catalog").then(j=>{CATALOG=j.catalog||[]}).catch(e=>{catLoad=null;throw e}):Promise.resolve();
+const loadCatalog=quiet=>API?catLoad??=call("catalog",null,quiet).then(j=>{CATALOG=j.catalog||[]}).catch(e=>{catLoad=null;throw e}):Promise.resolve();
 /* ---------- 상태 ---------- */
 const STAFF={erp_approved:["ERP 승인","ok"],erp_requested:["ERP 승인 요청","wait"],erp_rejected:["ERP 반려","fail"],draft:["포털 발주 검토 중","wait"],review:["포털 승인 대기","wait"],returned:["포털 보완 요청","fail"],approved:["ERP 등록 대기","ready"]};
 const VEND={pending:["승인 대기","wait"],attention:["확인 필요","fail"],approved:["ERP 등록 대기","ready"],waiting:["송장 대기","ready"],tracking:["송장 발급","ok"],cancelled:["주문 취소","fail"]};
@@ -371,6 +384,11 @@ function render(){
 const toast=t=>{$("#toast").textContent=t};
 
 /* ---------- 상세 ---------- */
+/* 등록 삭제: 한 번 누르면 확인 문구로 바뀌고, 다시 눌러야 지움 */
+function delBtn(what,id,action,data){btn(what+" 등록 삭제","del",async e=>{const b=e.currentTarget;if(!b.dataset.sure){b.dataset.sure="1";b.textContent="정말 삭제할까요? 한 번 더 누르세요";setTimeout(()=>{if(b.isConnected){delete b.dataset.sure;b.textContent=what+" 등록 삭제"}},5000);return}
+  b.disabled=true;b.textContent="삭제 중…";try{await api(action,data);$("#d-detail").close();render();toast(id+" "+what+" 등록을 삭제했습니다.")}catch(err){b.disabled=false;b.textContent=what+" 등록 삭제";delete b.dataset.sure;toast(err.message)}})}
+const canDelOrder=o=>!o.erpSource&&["draft","review","returned"].includes(o.state);
+const canDelCase=c=>c.portalCase&&c.status==="접수 대기";
 function btn(label,cls,fn){const b=document.createElement("button");b.type="button";b.className="btn "+cls;b.textContent=label;b.onclick=fn;$("#dd-a").append(b)}
 function showOrder(k){
   const o=DB.orders.find(x=>okey(x)===k);if(!o)return;
@@ -392,6 +410,7 @@ function showOrder(k){
     btn("보완 요청","",async()=>{const r=$("#dd-reason").value.trim();if(!r){$("#dd-err").textContent="보완 사유를 입력해 주세요.";return}await api("return",{ref:o.ref,reason:r});$("#d-detail").close();render();toast(o.ref+" 발주에 보완 요청을 남겼습니다.")});
     btn("승인하고 ERP 위탁 주문 등록","pri",()=>confirmErp(o));
   }
+  if(canDelOrder(o))delBtn("발주",o.ref,"deleteOrder",{ref:o.ref});
   if(!$("#d-detail").open)$("#d-detail").showModal();
 }
 /* ---------- 승인 → ERP 위탁 주문 ---------- */
@@ -452,6 +471,7 @@ function showCase(n){
    (v?"":'<dt>원주문번호</dt><dd>'+esc(c.erp||"—")+'</dd><dt>처리번호</dt><dd>'+esc(c.process||"—")+'</dd><dt>승인 상태</dt><dd>'+esc(c.approval||"—")+'</dd>')+'</dl>';
   $("#dd-a").replaceChildren();
   if(S.staff&&c.portalCase&&c.status==="접수 대기")btn("접수 확인","pri",async()=>{await api("ack",{caseNumber:c.caseNumber});render();showCase(c.caseNumber);toast(c.caseNumber+" 포털 접수를 확인했습니다.")});
+  if(canDelCase(c))delBtn("CS 접수",c.caseNumber,"deleteCase",{caseNumber:c.caseNumber});
   if(!$("#d-detail").open)$("#d-detail").showModal();
 }
 
@@ -684,11 +704,14 @@ $("#dd-b").addEventListener("click",e=>{const c=e.target.closest("[data-case]");
 /* 시작: 서버(또는 미리보기 자료)에서 받아 그림 */
 async function boot(){
   const pv=$("#preview .wrap");
-  try{await loadState();document.body.classList.remove("guest")}
-  catch(err){document.body.classList.add("guest");render();$("#basis").textContent=err.message;return}
+  const quick=API&&cachedState();
+  if(quick){$("#preview").hidden=true;render()}
+  try{await loadState(quick);document.body.classList.remove("guest")}
+  catch(err){if(quick){toast("최신 자료를 받지 못해 지난번 목록을 보여 줍니다. "+err.message);return}document.body.classList.add("guest");render();$("#basis").textContent=err.message;return}
   if(API)$("#preview").hidden=true;
   else pv.textContent=ERP?"미리보기입니다. 목록은 이 PC에 받아 둔 ERP 자료이고, 새로 입력한 발주·CS는 이 브라우저에만 저장됩니다.":"미리보기입니다. ERP 자료(data.js)가 없어 빈 목록입니다.";
   render();
+  if(API&&!S.staff)setTimeout(()=>loadCatalog(true).catch(()=>{}),1500);/* 엑셀 확인용 상품 기준 미리 받기 */
 }
 boot();
 }
