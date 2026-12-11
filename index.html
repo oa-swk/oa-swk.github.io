@@ -136,6 +136,7 @@ dl.pair dt{color:var(--mute);font-size:13px}dl.pair dd{margin:0}
     <div class="lhead">
       <h2 id="lt">발주 현황 <small id="cnt"></small></h2>
       <p class="basis" id="basis"></p>
+      <button type="button" class="btn" id="b-refresh" hidden>새로고침</button>
     </div>
     <div class="sbar filters" role="search">
       <label class="sf"><span>주문자명</span><input type="search" id="f-name" autocomplete="off" placeholder="예. 김민지"></label>
@@ -287,6 +288,15 @@ const csGroup=c=>["접수 대기","승인 요청"].includes(c.status)?"__wait":c
 const csTone=s=>s==="처리 완료"?"ok":["주문 요청","접수 대기"].includes(s)?"wait":"ready";
 const tag=(t,k="")=>'<span class="tag '+k+'">'+esc(t)+'</span>';
 const units=o=>o.items.reduce((s,i)=>s+(i.qty||0),0);
+/* 업체 주문번호: ERP와 같은 "YYMMDD에스더블유코리아". 이미 있으면 (2), (3)을 붙임 */
+const PNAME=()=>ERP?.partner||"에스더블유코리아";
+/* 예전 자동 번호(SWK-엑셀-…)로 저장된 발주도 화면에는 업체 주문번호로 보여 줌 */
+const oname=o=>!o.erpSource&&/^SWK-엑셀-/.test(o.ref||"")&&o.orderedOn?o.orderedOn.slice(2).replace(/-/g,"")+PNAME():o.ref;
+function vendorNo(day){
+  const base=String(day).slice(2).replace(/-/g,"")+PNAME(),used=new Set(DB.orders.flatMap(o=>[o.ref,oname(o)]).filter(Boolean).map(x=>lnorm(x)));
+  let no=base;for(let n=2;used.has(lnorm(no));n++)no=base+" ("+n+")";
+  return no;
+}
 const okey=o=>o.erpSource?o.erp:o.ref;
 let S={sec:"orders",staff:false,desc:true,csField:"",csDesc:true};
 const vendor=()=>!S.staff;
@@ -374,12 +384,12 @@ function render(){
     if(sf&&(v?stage(o):o.state)!==sf)return false;
     const names=[...(o.deliveryGroups||[]).map(g=>g.recipientName),...(o.shipments||[]).map(x=>x.recipient)];
     const tels=[...(o.deliveryGroups||[]).map(g=>g.recipientPhone),...(o.shipments||[]).map(x=>x.phone)].map(t=>String(t||"").replace(/\D/g,""));
-    return (!F.name||names.some(n=>norm(n).includes(F.name)))&&(!F.phone||tels.some(t=>t.includes(F.phone)))&&(!F.prod||norm(o.items.flatMap(i=>[i.code,i.name,i.model]).join(" ")).includes(F.prod))&&(!F.extra||norm([o.ref,...(v?[]:[o.erp]),...(o.tracking||[]).map(t=>t[1])].join(" ")).includes(F.extra));
+    return (!F.name||names.some(n=>norm(n).includes(F.name)))&&(!F.phone||tels.some(t=>t.includes(F.phone)))&&(!F.prod||norm(o.items.flatMap(i=>[i.code,i.name,i.model]).join(" ")).includes(F.prod))&&(!F.extra||norm([o.ref,oname(o),...(v?[]:[o.erp]),...(o.tracking||[]).map(t=>t[1])].join(" ")).includes(F.extra));
   }).sort((a,b)=>cmp(a.orderedOn,b.orderedOn,S.desc));
   $("#cnt").textContent=fmt(list.length)+"건";
   $("#rows").innerHTML=list.map(o=>{
     const k=esc(okey(o));
-    const first=v?'<td><button type="button" class="link" data-o="'+k+'">'+esc(o.orderedOn||"발주일 미기재")+'</button>'+(o.ref?'<span class="sub">'+esc(o.ref)+'</span>':"")+'</td>':'<td><button type="button" class="link" data-o="'+k+'">'+esc(o.ref||o.erp)+'</button><span class="sub">'+(o.erpSource?"ERP 위탁 주문":"포털 발주")+'</span></td>';
+    const first=v?'<td><button type="button" class="link" data-o="'+k+'">'+esc(o.orderedOn||"발주일 미기재")+'</button>'+(o.ref?'<span class="sub">'+esc(oname(o))+'</span>':"")+'</td>':'<td><button type="button" class="link" data-o="'+k+'">'+esc(oname(o)||o.erp)+'</button><span class="sub">'+(o.erpSource?"ERP 위탁 주문":"포털 발주")+'</span></td>';
     const prod='<td><ul class="items">'+o.items.map(i=>'<li>'+esc(i.name||"상품명 확인 필요")+'<span class="qty">'+(i.qty?fmt(i.qty)+"개":"수량 확인")+'</span></li>').join("")+'</ul><span class="sub">'+fmt(o.items.length)+'종 · 총 '+fmt(units(o))+'개'+(o.deliveryGroups?.length>1?" · 배송 "+o.deliveryGroups.length+"건":"")+'</span></td>';
     const nums=(o.tracking||[]).map(t=>t[1]);
     const trk='<td class="n">'+(nums.length?nums.slice(0,2).map(n=>'<span class="trk">'+esc(n)+'</span>').join("")+(nums.length>2?'<span class="sub">외 '+(nums.length-2)+'건</span>':""):'<span class="sub">'+(o.erp?"송장 자료 없음":"—")+'</span>')+'</td>';
@@ -399,7 +409,7 @@ function btn(label,cls,fn){const b=document.createElement("button");b.type="butt
 function showOrder(k){
   const o=DB.orders.find(x=>okey(x)===k);if(!o)return;
   const v=vendor();
-  $("#dd-h").textContent=v?(o.orderedOn||"발주일 미기재")+" 발주":(o.ref||o.erp);
+  $("#dd-h").textContent=v?(o.orderedOn||"발주일 미기재")+" 발주":(oname(o)||o.erp);
   const li=items=>'<ul class="items">'+items.map(i=>'<li>'+esc(i.name)+' · '+fmt(i.qty)+'개'+(v?"":'<span class="sub">'+esc([i.code,i.model].filter(Boolean).join(" · "))+'</span>')+'</li>').join("")+'</ul>';
   const groups=(o.deliveryGroups||[]).map((g,i)=>'<div class="grp"><h3>배송지 '+(i+1)+(v?" · "+esc(g.recipientName):"")+'</h3>'+li(g.items)+(g.invoices.length?'<p class="note">'+g.invoices.map(x=>esc(x.number)+(x.status?" · "+esc(x.status):"")).join("<br>")+'</p>':"")+'</div>').join("");
   const rel=o.erpSource?DB.cases.filter(c=>c.erp===o.erp):[];
@@ -435,7 +445,7 @@ function erpPayload(o){
     if(m)m.quantity+=s.qty;else g.merchandise_list.push({control:{status:"ADD"},merchandise_code:s.code,merchandise_name:s.name,quantity:s.qty});
   }
   const pay=o.items.map(i=>{const p=priceOf(i.code);return {control:{status:"ADD"},payments_type:1,settle_state:1,merchandise_code:i.code,content:i.name,latest_price:p,quantity:i.qty,price_amount:p*i.qty,currency_type:"KRW",vat_type:1,commission:0}});
-  return {order_type:2,order_number_mall:ymd+(ERP?.partner||"에스더블유코리아"),partner_id:E.partner_id,settle_id:E.settle_id,settle_type:E.settle_type??1,need_tracking:E.need_tracking||"N",contact:digitsOnly(E.contact),customer_name:"",
+  return {order_type:2,order_number_mall:String(o.ref||"").includes(PNAME())?o.ref:ymd+PNAME(),partner_id:E.partner_id,settle_id:E.settle_id,settle_type:E.settle_type??1,need_tracking:E.need_tracking||"N",contact:digitsOnly(E.contact),customer_name:"",
     delivery_method:1,delivery_request_date:d,storage_id:null,memo:"SW코리아 "+(+d.slice(5,7))+"월"+d.slice(8,10)+"일 발주 건 (포털 "+o.ref+")",order_delivery_list:[...groups.values()],order_payments_list:pay};
 }
 function erpProblems(o,p){
@@ -729,15 +739,21 @@ $("#up-rows").addEventListener("click",async e=>{
   box.scrollIntoView({block:"nearest"});
 });
 $("#up-save").addEventListener("click",async()=>{
+  $("#up-save").disabled=true;
+  try{await saveUpload()}catch(err){$("#up-msg").textContent=err.message||"발주를 저장하지 못했습니다."}
+  finally{$("#up-save").disabled=!prev.length||!upHash}
+});
+async function saveUpload(){
+  if(API)await api("state");/* 번호가 겹치지 않게 최신 목록부터 확인 */
   const ex=DB.orders.find(o=>o.uploadHash===upHash);
   if(ex&&!["draft","returned"].includes(ex.state)){$("#up-msg").textContent=ex.ref+" 번호로 이미 저장한 발주서입니다.";return}
   const c=checks(prev),flags=[c.zip&&"우편번호 확인 "+c.zip+"행",c.code&&"상품코드 확인 "+c.code+"행",c.bad&&"필수 항목 확인 "+c.bad+"행"].filter(Boolean);
   const g=new Map();for(const r of prev){const k=r.code||JSON.stringify([r.model,r.opt]);if(!g.has(k))g.set(k,{name:r.productName||r.model,code:r.code,model:r.model,price:r.price||0,qty:0});g.get(k).qty+=r.qty}
-  const ref=ex?.ref??"SWK-엑셀-"+rid();
+  const ref=ex?.ref??vendorNo(upDay||today());
   if(ex)DB.orders.splice(DB.orders.indexOf(ex),1);
   await api("createOrder",{ref,date:"",orderedOn:upDay||today(),state:flags.length?"draft":"review",items:[...g.values()],note:flags.join(" · "),uploadHash:upHash,shipments:prev.map(r=>({code:r.code,name:r.productName||r.model,model:r.model,qty:r.qty,price:r.price||0,recipient:r.rcp,phone:r.ph,zip:r.zip,address:r.addr,base:r.base,detail:r.detail}))});
   $("#d-up").close();S.sec="orders";clearF();$("#f-extra").value=ref;$("#stf").value="";render();toast(ref+" 발주를 저장했습니다.");
-});
+}
 
 /* ---------- 이벤트 ---------- */
 document.querySelectorAll("[data-close]").forEach(b=>b.addEventListener("click",()=>b.closest("dialog").close()));
@@ -757,7 +773,7 @@ $("#f-login").addEventListener("submit",async e=>{e.preventDefault();
   $("#stf").value="";$("#d-login").close();render();toast("내부 담당자 화면입니다.")});
 $("#acts").addEventListener("click",e=>{
   const id=e.target.closest("button")?.id;
-  if(id==="a-new"){$("#f-order").reset();$("#o-items").replaceChildren();addLine();$("#o-err").textContent="";$("#d-order").showModal()}
+  if(id==="a-new"){$("#f-order").reset();$("#o-items").replaceChildren();addLine();$("#o-err").textContent="";$("#o-ref").value=vendorNo(today());$("#d-order").showModal()}
   if(id==="a-xl")$("#a-file").click();
   if(id==="a-case")openCase();
   if(id==="a-rev"){$("#src").value="portal";$("#stf").value="review";clearF();render()}
@@ -774,6 +790,21 @@ $("#f-clear").addEventListener("click",()=>{clearF();render();$("#f-name").focus
 $("#cols").addEventListener("click",e=>{const b=e.target.closest("[data-sort]");if(!b)return;const f=b.dataset.sort;if(S.sec==="cs"){const cur=S.csField||"received";S.csDesc=f===cur?!S.csDesc:true;S.csField=f}else S.desc=!S.desc;render()});
 $("#rows").addEventListener("click",e=>{const c=e.target.closest("[data-case]");if(c)return showCase(c.dataset.case);const o=e.target.closest("[data-o]");if(o)showOrder(o.dataset.o)});
 $("#dd-b").addEventListener("click",e=>{const c=e.target.closest("[data-case]");if(c)showCase(c.dataset.case)});
+/* 새로고침: 서버가 ERP를 지금 다시 확인하고 최신 목록을 받음 */
+$("#b-refresh").hidden=!API;
+$("#b-refresh").addEventListener("click",async()=>{
+  const b=$("#b-refresh"),before=ERP?.checkedAt||"";
+  b.disabled=true;b.textContent="불러오는 중…";toast("ERP에서 최신 내용을 확인하고 있습니다. 1~2분 걸릴 수 있습니다.");
+  let warn="";
+  try{
+    try{const j=await call("refresh",null,true);if(j.result?.busy)warn="방금 다른 확인이 시작돼 저장된 최신 목록을 보여 줍니다. 1~2분 뒤 다시 눌러 주세요."}
+    catch(err){/* ERP 확인이 안 돼도 포털에 저장된 목록은 새로 받음 */
+      warn=/알 수 없는 요청/.test(err.message)?"포털 목록만 새로 받았습니다. ERP 확인 기능은 아직 서버에 올리지 않았습니다.":"ERP를 확인하지 못해 포털 목록만 새로 받았습니다. "+err.message}
+    await loadState(true);render();
+    toast(warn||"최신 내용을 반영했습니다."+(ERP?.checkedAt&&ERP.checkedAt!==before?" ("+ERP.checkedAt+" ERP 확인)":""));
+  }catch(err){toast("새로고침하지 못했습니다. "+err.message)}
+  finally{b.disabled=false;b.textContent="새로고침"}
+});
 /* 시작: 서버(또는 미리보기 자료)에서 받아 그림 */
 async function boot(){
   const pv=$("#preview .wrap");
